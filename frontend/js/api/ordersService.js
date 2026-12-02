@@ -1,6 +1,7 @@
 /**
  * @file ordersService.js
- * @description Serwis zamówień: złożenie zamówienia, historia użytkownika, szczegóły.
+ * @description Serwis zamówień: złożenie zamówienia, historia użytkownika, szczegóły,
+ * publiczna weryfikacja kodu vouchera (strona po zeskanowaniu QR).
  */
 import { USE_MOCK, STORAGE_KEYS } from '../config.js';
 import { api, ApiError } from './apiClient.js';
@@ -23,6 +24,7 @@ const restImpl = {
     if (!orderId) return Promise.reject(new ApiError('Nie znaleziono zamówienia.', 404));
     return api.get(`/orders/${encodeURIComponent(orderId)}`);
   },
+  verifyCode: (code) => api.get(`/voucher-codes/${encodeURIComponent(code)}`),
 };
 
 const impl = USE_MOCK ? ordersMock : restImpl;
@@ -38,4 +40,10 @@ export const ordersService = {
   listMine: () => impl.listMine(),
   /** @param {string} [id] @returns {Promise<any>} Zamówienie. */
   getById: (id) => impl.getById(id),
+  /**
+   * Sprawdza ważność kodu vouchera (bez logowania).
+   * @param {string} code np. 'K7QM-2XPA-9HTD' (w trybie mock: 'VS-AB2C-D3EF')
+   * @returns {Promise<{code:string,voucherName:string,value:number,status:'active'|'used'|'expired'|'cancelled',usedAt:string|null,validUntil:string,buyerName:string}>}
+   */
+  verifyCode: (code) => impl.verifyCode(code),
 };

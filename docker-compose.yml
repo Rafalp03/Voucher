@@ -38,6 +38,8 @@ services:
     container_name: voucher-web
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
+      # Konfiguracja serwera: m.in. typ MIME dla modułów .mjs
+      - ./docker/nginx-frontend.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "8080:80"
     depends_on:

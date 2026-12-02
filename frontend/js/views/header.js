@@ -1,7 +1,7 @@
 /**
  * @file header.js
  * @description Aktualizacja elementów nagłówka wspólnych dla wszystkich widoków:
- * licznik koszyka oraz link „Zaloguj” / nazwa użytkownika.
+ * licznik koszyka, link „Zaloguj” / nazwa użytkownika oraz link „Panel admina” (tylko rola admin).
  */
 import { cartService } from '../api/cartService.js';
 import { authService } from '../api/authService.js';
@@ -26,6 +26,8 @@ export async function updateUserLink() {
   if (!a) return;
   a.textContent = user ? '👤 ' + user.name : 'Zaloguj';
   a.href = user ? '#/konto' : '#/logowanie';
+  const admin = document.getElementById('admin-link');
+  if (admin) admin.hidden = user?.role !== 'admin';
 }
 
 /** Odświeża cały nagłówek. @returns {Promise<void>} */

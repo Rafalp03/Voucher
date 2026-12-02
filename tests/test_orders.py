@@ -21,7 +21,8 @@ def test_guest_order_prices_are_computed_on_server(client: TestClient):
     assert order["status"] == "paid"
     assert order["paymentMethod"] == "blik"
     assert order["total"] == 850
-    assert order["items"][0] == {"voucherId": "spa", "name": "Dzień w SPA", "value": 400, "qty": 2}
+    first = {k: v for k, v in order["items"][0].items() if k != "codes"}
+    assert first == {"voucherId": "spa", "name": "Dzień w SPA", "value": 400, "qty": 2}
     assert "createdAt" in order
 
 

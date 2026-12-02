@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -31,6 +31,27 @@ class Settings(BaseSettings):
         "http://localhost:3000,http://127.0.0.1:3000"
     )
 
+    # Tokeny usług (Grupy A, B, C) do endpointów wewnętrznych /internal, oddzielone przecinkami,
+    # w formacie nazwa:token, np. "grupa-a:...,grupa-b:...". Każdy token min. 32 znaki.
+    # Pusty = endpointy wewnętrzne odrzucają każde żądanie (401).
+    service_tokens: str = ""
+
+    # Ważność kodu vouchera w dniach, liczona od złożenia zamówienia
+    voucher_validity_days: int = Field(default=365, ge=1)
+
+    @field_validator("service_tokens")
+    @classmethod
+    def check_service_tokens(cls, value: str) -> str:
+        # Sprawdzenie przy starcie API: błędny wpis w .env zatrzymuje aplikację
+        # z czytelnym komunikatem, zamiast po cichu odrzucać żądania usług.
+        _parse_service_tokens(value)
+        return value
+
+    @property
+    def service_token_map(self) -> dict[str, str]:
+        """Słownik token -> nazwa usługi."""
+        return _parse_service_tokens(self.service_tokens)
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
@@ -46,6 +67,29 @@ class Settings(BaseSettings):
             port=self.db_port,
             database=self.postgres_db,
         )
+
+
+SERVICE_TOKEN_MIN_LENGTH = 32
+
+
+def _parse_service_tokens(value: str) -> dict[str, str]:
+    tokens: dict[str, str] = {}
+    for entry in value.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        name, sep, token = (part.strip() for part in entry.partition(":"))
+        if not sep or not name or len(name) > 50:
+            raise ValueError("SERVICE_TOKENS: każdy wpis musi mieć postać nazwa:token.")
+        if len(token) < SERVICE_TOKEN_MIN_LENGTH:
+            raise ValueError(
+                f"SERVICE_TOKENS: token usługi {name!r} musi mieć min. "
+                f"{SERVICE_TOKEN_MIN_LENGTH} znaki."
+            )
+        if token in tokens or name in tokens.values():
+            raise ValueError(f"SERVICE_TOKENS: powtórzona usługa lub token ({name!r}).")
+        tokens[token] = name
+    return tokens
 
 
 @lru_cache

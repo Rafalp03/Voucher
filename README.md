@@ -48,8 +48,11 @@ Repozytorium składa się z dwóch części:
 | Model danych: użytkownicy, katalog voucherów, koszyk, zamówienia | gotowe |
 | Endpointy sklepu (`/api/v1`) zgodne z frontendem          | gotowe        |
 | Frontend sklepu (`frontend/`) połączony z API             | gotowe        |
+| Kody voucherów, endpointy wewnętrzne dla Grup A, B, C (weryfikacja i realizacja) | gotowe (kontrakt do potwierdzenia z grupami) |
+| Panel administratora we frontendzie: zamówienia, użytkownicy i reset hasła, realizacja kodów | gotowe |
+| Bilety z kodem QR (PDF/PNG), publiczna weryfikacja kodu, zmiana hasła | gotowe |
+| Zarządzanie ofertą (`/admin/vouchers`) | gotowe w API, bez widoku we frontendzie |
 | Wspólne uruchomienie (frontend + API + baza) jednym poleceniem | gotowe    |
-| Kody voucherów i ich realizacja                           | do zrobienia, czeka na decyzje PO |
 | Prawdziwe płatności                                       | do zrobienia, czeka na decyzje PO |
 
 
@@ -152,6 +155,8 @@ docker compose down -v     # dodatkowo usuwa dane bazy (czysta baza przy następ
 | `JWT_SECRET`        | klucz do podpisywania tokenów logowania, **min. 32 znaki**    | wartość przykładowa, zmień |
 | `JWT_EXPIRE_MINUTES`| ważność tokenu logowania (opcjonalne)                         | `1440` (24 h)              |
 | `CORS_ORIGINS`      | adresy frontendu, z których wolno wołać API, po przecinku (opcjonalne) | `localhost` na portach 8080, 5500, 3000 |
+| `SERVICE_TOKENS`    | tokeny usług Grup A, B, C do endpointów `/internal`, `nazwa:token` po przecinku, każdy token **min. 32 znaki** | tokeny do testów lokalnych |
+| `VOUCHER_VALIDITY_DAYS` | ważność kodu vouchera w dniach od zamówienia (opcjonalne) | `365`           |
 
 Własny `JWT_SECRET` wygenerujesz poleceniem:
 
@@ -171,16 +176,20 @@ Tabele tworzą migracje Alembica (`alembic/versions/`), a modele są w `app/mode
 |------------------|--------------------------------------------------------------------------------|
 | `vouchers`       | katalog: nazwa, kategoria, opis, zdjęcie, kolejność (`sort_order`), czy aktywny (`is_active`) |
 | `voucher_tiers`  | progi cenowe vouchera (`value`) z opisem pakietu; para voucher + wartość jest unikalna |
-| `users`          | konta klientów; hasło tylko jako skrót Argon2 (`password_hash`)                |
+| `users`          | konta; hasło tylko jako skrót Argon2 (`password_hash`), `role`: `customer` lub `admin`, `must_change_password` po resecie hasła |
 | `revoked_tokens` | tokeny unieważnione przy wylogowaniu (do daty ich wygaśnięcia)                 |
 | `cart_items`     | pozycje koszyków; `cart_id` to wartość nagłówka `X-Cart-Id`, `tier_id` wskazuje próg cenowy |
-| `orders`         | zamówienia: dane klienta, metoda płatności, status, suma; `user_id` pusty przy zakupie jako gość |
+| `orders`         | zamówienia: dane klienta, metoda płatności, status (`pending`, `paid`, `completed`, `cancelled`, `refunded`), suma; `user_id` pusty przy zakupie jako gość |
 | `order_items`    | pozycje zamówienia z nazwą i ceną skopiowaną w chwili zakupu                   |
+| `voucher_codes`  | kody voucherów, jeden na każdą kupioną sztukę: unikalny `code`, `status`, `expires_at`, kto i kiedy wykorzystał (`used_by`, `used_at`) |
+| `admin_audit_log`| dziennik działań administratorów: reset hasła, zmiana statusu zamówienia, realizacja kodu, zmiany oferty |
 
 ```
 vouchers 1───N voucher_tiers 1───N cart_items
     │
     └──────1───N order_items N───1 orders N───1 users (opcjonalnie)
+                      │
+                      └──1───N voucher_codes
 ```
 
 Pozycje zamówienia nie wskazują progu cenowego, tylko kopiują nazwę i cenę. Dzięki temu zmiana
@@ -202,6 +211,7 @@ Wszystkie endpointy sklepu mają prefiks `/api/v1`. Pełna, interaktywna lista j
 | `POST /auth/login`                  | logowanie, zwraca token i użytkownika                       | nie       |
 | `POST /auth/logout`                 | unieważnia token                                            | tak       |
 | `GET /users/me`                     | profil zalogowanego użytkownika                             | tak       |
+| `POST /auth/change-password`        | zmiana hasła (także wymuszona po resecie)                   | tak       |
 | `GET /cart`                         | zawartość koszyka                                           | nie       |
 | `POST /cart/items`                  | dodanie pozycji (lub zwiększenie ilości)                    | nie       |
 | `PUT /cart/items/{index}`           | zmiana ilości (`qty < 1` usuwa pozycję)                     | nie       |
@@ -210,12 +220,27 @@ Wszystkie endpointy sklepu mają prefiks `/api/v1`. Pełna, interaktywna lista j
 | `POST /orders`                      | złożenie zamówienia (ceny liczy serwer)                     | nie       |
 | `GET /orders`                       | historia zamówień użytkownika                               | tak       |
 | `GET /orders/{id}`                  | szczegóły zamówienia                                        | gość: tylko swoje zamówienie gościa |
+| `GET /voucher-codes/{code}`         | publiczna weryfikacja kodu (strona po zeskanowaniu QR)      | nie       |
+| `GET /admin/vouchers`               | wszystkie vouchery, także ukryte                            | administrator |
+| `GET /admin/vouchers/{id}`          | jeden voucher                                               | administrator |
+| `POST /admin/vouchers`              | dodanie vouchera z progami cenowymi                         | administrator |
+| `PUT /admin/vouchers/{id}`          | zmiana vouchera, ukrycie (`isActive: false`)                | administrator |
+| `DELETE /admin/vouchers/{id}`       | usunięcie vouchera, którego nikt nie kupił                  | administrator |
+| `GET /admin/users`                  | konta z liczbą i sumą zamówień                              | administrator |
+| `POST /admin/users/{id lub e-mail}/reset-password` | reset hasła (tymczasowe hasło, wylogowanie ze wszystkich urządzeń) | administrator |
+| `GET /admin/orders`                 | wszystkie zamówienia                                        | administrator |
+| `PATCH /admin/orders/{id}`          | zmiana statusu zamówienia                                   | administrator |
+| `POST /admin/voucher-codes/{code}/redeem` | oznaczenie kodu jako wykorzystanego                   | administrator |
+| `GET /internal/vouchers/{code}`     | weryfikacja kodu vouchera (Grupy A, B, C)                   | token usługi |
+| `POST /internal/vouchers/{code}/redeem` | realizacja kodu: `active` → `used`                      | token usługi |
 
 Zasady:
 
 - **Logowanie:** nagłówek `Authorization: Bearer <token>`. Token to JWT ważny 24 h. Wylogowanie wpisuje go do tabeli `revoked_tokens`. Hasła są hashowane algorytmem Argon2.
 - **Koszyk** rozpoznajemy po nagłówku `X-Cart-Id` (losowy UUID, który frontend tworzy i trzyma w `localStorage`), także u gościa.
-- **Zamówienie:** klient wysyła tylko `voucherId`, `value` i `qty`. Serwer sprawdza, czy taki próg cenowy istnieje, i sam liczy sumę. Płatność jest symulowana, więc zamówienie od razu ma status `paid`. Numer zamówienia (`VS-` + 10 losowych znaków) jest trudny do zgadnięcia, bo gość ogląda zamówienie właśnie po numerze.
+- **Zamówienie:** klient wysyła tylko `voucherId`, `value` i `qty`. Serwer sprawdza, czy taki próg cenowy istnieje, i sam liczy sumę. Płatność jest symulowana, więc zamówienie od razu ma status `paid`, a każda kupiona sztuka dostaje aktywny kod vouchera (np. `K7QM-2XPA-9HTD`, ważny 365 dni).
+- **Administrator** (`/admin`) obsługuje panel: zamówienia i ich statusy, konta i reset hasła, realizację kodów, a przez API także ofertę. Każda zmiana trafia do `admin_audit_log`. To zwykłe konto z rolą `admin`, która jest sprawdzana przy każdym żądaniu. Bez logowania API zwraca `401`, a klientowi bez tej roli `403`. Rolę nadaje polecenie z sekcji [Konto administratora](#konto-administratora).
+- **Endpointy wewnętrzne** (`/internal`) są dla serwerów Grup A, B, C. Wymagają tokenu usługi z `SERVICE_TOKENS` w nagłówku `Authorization: Bearer <token>`. Brak tokenu lub nieznany token daje `401`, a token klienta sklepu `403`. Statusy kodów i błędy opisuje [`docs/API.md`](docs/API.md#5-endpointy-wewnętrzne-grupy-a-b-c-). Numer zamówienia (`VS-` + 10 losowych znaków) jest trudny do zgadnięcia, bo gość ogląda zamówienie właśnie po numerze.
 - **Błędy** mają jedną postać, a `message` jest po polsku i frontend pokazuje go użytkownikowi:
   ```json
   {"message": "Nieprawidłowy e-mail lub hasło.", "code": "INVALID_CREDENTIALS"}
@@ -240,7 +265,16 @@ opisuje [`frontend/README.md`](frontend/README.md).
 3. **Płatność:** podaj dowolne dane testowe, np. BLIK `123456` albo kartę `4242 4242 4242 4242`, `12/30`, CVC `123`.
    Dane karty i kod BLIK nie są wysyłane do API. Po zapłacie pojawia się ekran z numerem zamówienia (`VS-...`).
 4. **Konto:** zarejestruj się (hasło min. 8 znaków, litera i cyfra), złóż zamówienie i sprawdź je w „Moje konto”.
-5. **Baza:** sprawdź, czy zamówienie zapisało się w tabelach `orders` i `order_items` (patrz niżej).
+5. **Baza:** sprawdź, czy zamówienie zapisało się w tabelach `orders`, `order_items` i `voucher_codes` (patrz niżej).
+6. **Bilety:** na ekranie sukcesu i w „Moje konto” każdy voucher ma kod QR; pobierz go jako PDF lub PNG.
+   „Sprawdź ważność” (albo zeskanowany kod QR) otwiera publiczną stronę weryfikacji `#/weryfikuj/<kod>`.
+7. **Panel admina:** zaloguj się na konto z rolą `admin` (patrz [Konto administratora](#konto-administratora)).
+   W nagłówku pojawi się „Panel admina”: pulpit ze statystykami, wszystkie zamówienia (filtry, zmiana statusu),
+   użytkownicy (reset hasła). Na stronie weryfikacji kodu administrator widzi przycisk „Oznacz jako wykorzystany”.
+8. **Reset hasła:** zresetuj hasło klienta w panelu, zaloguj się na jego konto hasłem tymczasowym. Sklep wymusi
+   ustawienie nowego hasła, a stare sesje klienta zostaną wylogowane.
+9. **Realizacja przez Grupy A, B, C:** w Swaggerze *Authorize* → pole **TokenUslugi** → token z `SERVICE_TOKENS`
+   (np. `lokalny-token-grupy-a-0000000000000000`), potem `POST /api/v1/internal/vouchers/{code}/redeem`.
 
 W przeglądarce (F12, zakładka Network) widać żądania do `http://localhost:8000/api/v1/...` i odpowiedzi API.
 
@@ -324,7 +358,9 @@ docker compose exec api pytest tests/test_health.py   # jeden plik
 - Testy działają na **osobnej bazie `voucher_test`**, która przy każdym uruchomieniu jest tworzona od nowa i migrowana. Twoje dane w bazie `voucher` nie są ruszane.
 - Każdy test działa w transakcji wycofywanej na końcu, więc testy nie wpływają na siebie nawzajem.
 - Testy endpointów sklepu są w plikach `test_vouchers.py`, `test_auth.py`, `test_cart.py`, `test_orders.py`
-  i `test_cors.py`. Wspólne funkcje pomocnicze (rejestracja, przykładowe zamówienie) są w `tests/helpers.py`.
+  i `test_cors.py`, panelu administratora w `test_admin.py` (oferta) i `test_admin_panel.py`
+  (użytkownicy, zamówienia, kody, zmiana hasła, publiczna weryfikacja), a endpointów wewnętrznych
+  i kodów voucherów w `test_internal.py`. Wspólne funkcje pomocnicze (rejestracja, przykładowe zamówienie) są w `tests/helpers.py`.
 - Katalog voucherów jest w bazie testowej od początku, bo wstawia go migracja.
 - Gotowe fixture'y w `tests/conftest.py`:
   - `client`: klient HTTP do API,
@@ -368,6 +404,10 @@ ORDER BY o.created_at DESC LIMIT 10;
 -- pozycje wybranego zamówienia
 SELECT voucher_name, unit_value, qty FROM order_items WHERE order_id = 'VS-XXXXXXXXXX';
 
+-- kody voucherów z zamówieniami i stanem realizacji
+SELECT c.code, c.status, c.expires_at, c.used_by, c.used_at, i.order_id, i.voucher_name
+FROM voucher_codes c JOIN order_items i ON i.id = c.order_item_id ORDER BY c.id DESC LIMIT 20;
+
 -- konta (bez skrótów haseł)
 SELECT id, name, email, created_at FROM users ORDER BY id DESC;
 
@@ -381,6 +421,30 @@ baza `voucher`, użytkownik i hasło z `.env`. Tabele są w schemacie `public`.
 Danych w DBeaverze nie zmieniamy ręcznie, tylko je przeglądamy.
 
 **Przez API:** zamówienie złożone jako gość widać pod `http://localhost:8000/api/v1/orders/<numer>`.
+
+### Konto administratora
+
+Administrator to zwykłe konto sklepu z rolą `admin`. Zarejestruj je w sklepie, a potem nadaj mu rolę:
+
+```bash
+docker compose exec api python -m app.manage set-role anna@example.com admin
+docker compose exec api python -m app.manage set-role anna@example.com customer   # odebranie roli
+docker compose exec api python -m app.manage list-admins
+```
+
+Zmiana działa od razu, bez ponownego logowania. Po zalogowaniu w sklepie administrator widzi w nagłówku
+link „Panel admina” (http://localhost:8080/#/admin).
+
+Ofertą (dodawanie, edycja i ukrywanie voucherów) zarządza się na razie przez Swaggera
+(http://localhost:8000/docs, sekcja „Administrator: oferta”): zaloguj się przez `POST /api/v1/auth/login`,
+skopiuj `token` i wklej go w *Authorize* → pole **HTTPBearer**.
+
+Co zrobił administrator, widać w dzienniku:
+
+```sql
+SELECT l.created_at, u.email AS admin, l.action, l.target_id, l.details
+FROM admin_audit_log l LEFT JOIN users u ON u.id = l.admin_id ORDER BY l.id DESC LIMIT 20;
+```
 
 ### Inne przydatne polecenia
 
@@ -435,10 +499,14 @@ app/                        backend: kod aplikacji (FastAPI)
   config.py                 ustawienia ze zmiennych środowiskowych
   db.py                     połączenie z bazą (SQLAlchemy), sesja get_db, klasa Base modeli
   models/                   modele ORM (tabele bazy)
-  routers/                  endpointy /api/v1: vouchers, auth (i users/me), cart, orders
+  routers/                  endpointy /api/v1: vouchers, auth (i users/me), cart, orders, voucher_codes,
+                            admin, internal
+  manage.py                 polecenia administracyjne (nadawanie roli administratora)
   schemas.py                schematy żądań i odpowiedzi (JSON w camelCase)
-  deps.py                   zależności: zalogowany użytkownik, identyfikator koszyka
-  security.py               hashowanie haseł (Argon2) i tokeny JWT
+  deps.py                   zależności: zalogowany użytkownik, administrator, usługa (token usługi), koszyk
+  security.py               hashowanie haseł (Argon2), tokeny JWT i tokeny usług
+  codes.py                  losowe numery zamówień i kody voucherów
+  voucher_codes.py          wyszukiwanie i realizacja kodów (wspólne dla panelu i Grup A, B, C)
   errors.py                 jednolity format błędów {message, code}
 alembic/                    migracje bazy
   versions/                 pliki migracji (commitujemy je do repo)
@@ -452,6 +520,7 @@ scripts/entrypoint.sh       start kontenera: migracje, potem serwer
 Dockerfile                  obraz API
 docker-compose.yml          frontend (nginx) + API + baza PostgreSQL
 docker-compose.override.yml ustawienia do pracy lokalnej (hot reload, narzędzia dev)
+docker/nginx-frontend.conf  konfiguracja nginx dla frontendu (m.in. typ MIME modułów .mjs)
 .env.example                wzór zmiennych środowiskowych
 requirements.txt            zależności aplikacji
 requirements-dev.txt        zależności do testów i lintu

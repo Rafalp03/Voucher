@@ -1,13 +1,21 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
+if TYPE_CHECKING:
+    from app.models.user import User
+    from app.models.voucher_code import VoucherCode
+
 PAYMENT_METHODS = ("card", "blik")
-ORDER_STATUSES = ("pending", "paid", "cancelled", "refunded")
+# completed - wszystkie kody zamówienia wykorzystane (ustawiane automatycznie albo przez admina)
+ORDER_STATUSES = ("pending", "paid", "completed", "cancelled", "refunded")
+# Zamówienia, których kody są nieważne
+VOID_ORDER_STATUSES = ("cancelled", "refunded")
 
 
 class Order(Base):
@@ -29,6 +37,8 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(20), server_default="pending")
     total: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Ostatnia zmiana statusu (przez administratora lub po wykorzystaniu wszystkich kodów)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order",
@@ -36,6 +46,18 @@ class Order(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    user: Mapped["User | None"] = relationship(lazy="selectin")
+
+    @property
+    def user_email(self) -> str | None:
+        """E-mail konta, z którego złożono zamówienie (None dla gościa)."""
+        return self.user.email if self.user else None
+
+    @property
+    def valid_until(self) -> datetime | None:
+        """Data ważności voucherów zamówienia (None dla zamówień sprzed wprowadzenia kodów)."""
+        dates = [code.expires_at for item in self.items for code in item.codes]
+        return min(dates) if dates else None
 
 
 class OrderItem(Base):
@@ -56,3 +78,9 @@ class OrderItem(Base):
     qty: Mapped[int]
 
     order: Mapped[Order] = relationship(back_populates="items")
+    codes: Mapped[list["VoucherCode"]] = relationship(
+        back_populates="order_item",
+        order_by="VoucherCode.id",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )

@@ -1,0 +1,118 @@
+/**
+ * @file admin.css
+ * @description Style panelu administracyjnego (zakładki, statystyki, tabele, okno resetu hasła),
+ * biletów z kodem QR oraz strony weryfikacji vouchera.
+ * Projekt: VoucherShop (projekt studencki).
+ */
+[hidden]{display:none!important}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.02em}
+.cat-l{color:var(--mut);font-size:.8rem}
+
+/* ---------- Plakietki statusów ---------- */
+.status{display:inline-block;padding:3px 10px;border-radius:99px;font-size:.75rem;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.s-paid,.s-active{background:rgba(80,220,150,.16);color:#8ff0bf;border-color:rgba(80,220,150,.35)}
+.s-completed,.s-used{background:rgba(123,92,255,.2);color:#c6b8ff;border-color:rgba(123,92,255,.45)}
+.s-cancelled,.s-refunded,.s-expired{background:rgba(255,110,110,.16);color:#ffb0b0;border-color:rgba(255,110,110,.35)}
+.s-pending{background:rgba(255,200,90,.16);color:#ffe3a6;border-color:rgba(255,200,90,.35)}
+.s-admin{background:var(--grad);color:#fff}
+.s-user{background:var(--glass2);color:var(--txt);border-color:var(--line)}
+
+/* ---------- Bilety (vouchery z QR) ---------- */
+.tickets-section{margin-top:32px}
+.tickets{display:grid;gap:18px;margin-top:14px}
+.ticket{display:grid;grid-template-columns:1fr 210px;border-radius:22px;overflow:hidden;position:relative;
+ background:linear-gradient(120deg,rgba(255,138,91,.14),rgba(123,92,255,.16)),var(--glass);border:1px solid var(--line);
+ backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);box-shadow:0 10px 40px rgba(0,0,0,.3);animation:fade .4s var(--ease)}
+.ticket::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:var(--grad)}
+.ticket.inactive{opacity:.72}
+.ticket-main{padding:22px 24px}
+.ticket-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ticket h3{margin:6px 0 2px;font-size:1.35rem}
+.ticket-value{font:800 1.6rem Poppins,Inter,sans-serif;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.ticket-tier{color:var(--mut);font-size:.88rem;margin:6px 0 0}
+.ticket-meta{display:flex;flex-wrap:wrap;gap:8px 26px;margin:14px 0 0}
+.ticket-meta div{min-width:110px}
+.ticket-meta dt{font-size:.68rem;text-transform:uppercase;letter-spacing:.09em;color:var(--mut);font-weight:700}
+.ticket-meta dd{margin:2px 0 0;font-weight:600}
+.ticket-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.ticket-actions .btn:disabled{opacity:.6;cursor:wait}
+/* Odcinek z QR oddzielony „perforacją” i półokrągłymi wycięciami. */
+.ticket-stub{background:#f7f4ff;color:#140b26;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px;position:relative;border-left:3px dashed rgba(120,100,170,.55)}
+.ticket-stub::before,.ticket-stub::after{content:"";position:absolute;left:-14px;width:26px;height:26px;border-radius:50%;background:#1b1030}
+.ticket-stub::before{top:-13px}.ticket-stub::after{bottom:-13px}
+.ticket-stub .qr{width:100%;max-width:170px;height:auto;display:block}
+.ticket-stub .mono{font-weight:700;font-size:.92rem}
+.order-tickets{margin-top:8px}
+.order-tickets summary{cursor:pointer;font-weight:600;color:#ffb3cf;padding:6px 0}
+
+/* ---------- Panel admina ---------- */
+.admin-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.admin-head h1{margin:0}
+.admin-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.admin-tabs .chip{text-decoration:none}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:0 0 18px}
+.stat{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:16px 18px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);display:flex;flex-direction:column;gap:2px}
+.stat strong{font:800 1.5rem Poppins,Inter,sans-serif}
+.stat small{color:var(--mut)}
+.admin-dash{grid-template-columns:1.6fr 1fr}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px;padding:16px}
+.toolbar input[type=search]{flex:1 1 260px;width:auto}
+.toolbar input[type=date]{width:auto;padding:9px 10px;color-scheme:dark}
+.toolbar label.inline{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:.85rem;font-weight:600;margin:0}
+select{padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(30,20,52,.85);color:#fff;font:1rem Inter,sans-serif;color-scheme:dark}
+select:focus{outline:none;border-color:var(--p);box-shadow:0 0 0 4px rgba(233,78,138,.25)}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.table{width:100%;border-collapse:collapse;font-size:.92rem}
+.table th{text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.table td{padding:12px;border-bottom:1px solid rgba(255,255,255,.08);vertical-align:middle}
+.table .num{text-align:right;white-space:nowrap}
+.table td.mono{white-space:nowrap}
+.table tbody tr:last-child td{border-bottom:0}
+.sort{background:none;border:0;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer;padding:0}
+.sort.on{color:#ffb3cf}
+.order-row{cursor:pointer;transition:background .2s}
+.order-row:hover,.order-row.open{background:rgba(255,255,255,.06)}
+.chev{color:var(--mut);width:24px}
+.detail-row td{background:rgba(10,6,20,.35)}
+.order-detail{display:grid;grid-template-columns:1.6fr 1fr;gap:24px;padding:6px 4px}
+.order-detail h4{margin:4px 0 8px;font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+.order-detail a{color:#ffb3cf}
+.od-item{padding:6px 0;border-bottom:1px dashed var(--line)}
+.od-item:last-child{border-bottom:0}
+.codes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+.code-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:99px;background:var(--glass);border:1px solid var(--line);font:600 .8rem ui-monospace,Menlo,monospace;color:var(--txt)!important}
+.code-chip:hover{background:var(--glass2)}
+
+/* Okno dialogowe resetu hasła (element <dialog>). */
+.dialog{border:1px solid var(--line);border-radius:22px;padding:24px;max-width:460px;width:calc(100% - 32px);color:var(--txt);
+ background:rgba(28,18,50,.92);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.dialog::backdrop{background:rgba(8,4,18,.6);backdrop-filter:blur(4px)}
+.dialog h3{margin-top:0}
+.radio{display:flex!important;align-items:center;gap:10px;color:var(--txt)!important;font-size:.95rem!important;cursor:pointer}
+.radio input{width:auto;accent-color:var(--p)}
+.temp-pass{display:flex;align-items:center;gap:10px;justify-content:space-between;background:rgba(255,255,255,.08);border:1px dashed var(--p);border-radius:14px;padding:12px 14px;margin:12px 0}
+.temp-pass code{font:700 1.3rem ui-monospace,Menlo,monospace;letter-spacing:.06em;word-break:break-all}
+
+/* ---------- Weryfikacja vouchera ---------- */
+.verify-result{text-align:center;padding:12px 0 4px;animation:fade .35s var(--ease)}
+.verify-result .big{font-size:3.2rem}
+.verify-result h2{margin:6px 0 10px}
+.verify-result .ticket-meta{justify-content:center;text-align:left;margin:16px 0}
+.verify form input{width:auto}
+
+/* ---------- RWD ---------- */
+@media(max-width:860px){.admin-dash,.order-detail{grid-template-columns:1fr}}
+@media(max-width:600px){
+ .ticket{grid-template-columns:1fr}
+ .ticket-stub{border-left:0;border-top:3px dashed rgba(120,100,170,.55)}
+ .ticket-stub::before,.ticket-stub::after{top:-14px;bottom:auto}
+ .ticket-stub::before{left:-13px}.ticket-stub::after{left:auto;right:-13px}
+ .ticket-stub .qr{max-width:200px}
+ .hide-sm{display:none}
+ .table{font-size:.85rem}.table td,.table th{padding:9px 8px}
+ .admin-link .lbl{display:none}
+ nav a{white-space:nowrap}
+ #user-link{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+ .stats{grid-template-columns:1fr 1fr}
+ .stat strong{font-size:1.2rem}
+}

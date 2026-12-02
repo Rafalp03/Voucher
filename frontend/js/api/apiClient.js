@@ -84,6 +84,8 @@ export const api = {
   post: (p, b) => request(p, { method: 'POST', body: b }),
   /** @param {string} p @param {unknown} b */
   put: (p, b) => request(p, { method: 'PUT', body: b }),
+  /** @param {string} p @param {unknown} b */
+  patch: (p, b) => request(p, { method: 'PATCH', body: b }),
   /** @param {string} p */
   del: (p) => request(p, { method: 'DELETE' }),
 };

@@ -1,4 +1,4 @@
-"""Zależności FastAPI wspólne dla endpointów: zalogowany użytkownik i koszyk."""
+"""Zależności FastAPI wspólne dla endpointów: użytkownik, administrator, usługa i koszyk."""
 
 import re
 from typing import Annotated, Any
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.errors import ApiError
 from app.models import RevokedToken, User
-from app.security import decode_access_token
+from app.security import decode_access_token, find_service
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -35,13 +35,20 @@ def get_optional_user(
     db: DbSession,
     payload: Annotated[dict[str, Any] | None, Depends(get_token_payload)],
 ) -> User | None:
-    """Zalogowany użytkownik albo None (gość lub nieważny token)."""
+    """Zalogowany użytkownik albo None (gość lub nieważny token).
+
+    Token z inną wersją niż User.token_version (np. wydany przed resetem hasła
+    przez administratora) jest traktowany jak nieważny.
+    """
     if payload is None:
         return None
     try:
-        return db.get(User, int(payload["sub"]))
+        user = db.get(User, int(payload["sub"]))
     except ValueError:
         return None
+    if user is None or payload.get("ver", 0) != user.token_version:
+        return None
+    return user
 
 
 def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -> User:
@@ -53,6 +60,50 @@ def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -
 
 OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_current_admin(user: CurrentUser) -> User:
+    """Wymaga zalogowanego administratora: 401 bez logowania, 403 dla zwykłego klienta.
+
+    Rola jest czytana z bazy przy każdym żądaniu, więc jej odebranie działa od razu,
+    także dla już wydanych tokenów.
+    """
+    if user.role != "admin":
+        raise ApiError(403, "Brak uprawnień administratora.", "FORBIDDEN")
+    return user
+
+
+CurrentAdmin = Annotated[User, Depends(get_current_admin)]
+
+
+# Osobny schemat, żeby w Swaggerze token usługi wpisywało się oddzielnie od tokenu klienta
+_service_bearer = HTTPBearer(
+    auto_error=False,
+    scheme_name="TokenUslugi",
+    description="Token usługi (Grupy A, B, C) z SERVICE_TOKENS, do endpointów /internal.",
+)
+
+
+def get_current_service(
+    db: DbSession,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_service_bearer)],
+) -> str:
+    """Wymaga tokenu usługi (endpointy wewnętrzne). Zwraca nazwę usługi, np. "grupa-a".
+
+    401: brak tokenu lub token nieznany. 403: poprawny token klienta sklepu,
+    który nie ma uprawnień do endpointów wewnętrznych.
+    """
+    if credentials is None:
+        raise ApiError(401, "Wymagany token usługi.", "UNAUTHORIZED")
+    service = find_service(credentials.credentials)
+    if service is not None:
+        return service
+    if get_token_payload(db, credentials) is not None:
+        raise ApiError(403, "Brak uprawnień do endpointów wewnętrznych.", "FORBIDDEN")
+    raise ApiError(401, "Nieprawidłowy token usługi.", "INVALID_TOKEN")
+
+
+CurrentService = Annotated[str, Depends(get_current_service)]
 
 
 # Identyfikator koszyka generuje frontend (UUID) i wysyła w nagłówku X-Cart-Id

@@ -1,4 +1,4 @@
-"""Hashowanie haseł (Argon2) i tokeny logowania (JWT, HS256)."""
+"""Hashowanie haseł (Argon2), tokeny logowania (JWT, HS256) i tokeny usług."""
 
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -22,6 +22,18 @@ def hash_password(password: str) -> str:
     return _hasher.hash(password)
 
 
+# Bez znaków łatwych do pomylenia przy przepisywaniu (0/O, 1/l/I)
+_TEMP_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def temporary_password(length: int = 12) -> str:
+    """Losowe hasło tymczasowe spełniające regułę haseł (litera i cyfra), np. po resecie."""
+    while True:
+        password = "".join(secrets.choice(_TEMP_PASSWORD_ALPHABET) for _ in range(length))
+        if any(ch.isdigit() for ch in password) and any(ch.isalpha() for ch in password):
+            return password
+
+
 def verify_password(password_hash: str | None, password: str) -> bool:
     """Sprawdza hasło. Dla password_hash=None (brak konta) zawsze zwraca False."""
     try:
@@ -31,19 +43,36 @@ def verify_password(password_hash: str | None, password: str) -> bool:
     return matches and password_hash is not None
 
 
-def create_access_token(user_id: int) -> tuple[str, datetime]:
-    """Tworzy token logowania. Zwraca token i datę jego wygaśnięcia."""
+def create_access_token(user_id: int, version: int = 0) -> tuple[str, datetime]:
+    """Tworzy token logowania. Zwraca token i datę jego wygaśnięcia.
+
+    version to User.token_version: po jej zwiększeniu (reset hasła) token przestaje działać.
+    """
     settings = get_settings()
     now = datetime.now(UTC)
     expires_at = now + timedelta(minutes=settings.jwt_expire_minutes)
     payload = {
         "sub": str(user_id),
+        "ver": version,
         # Unikalny identyfikator tokenu, pozwala go unieważnić przy wylogowaniu
         "jti": secrets.token_hex(16),
         "iat": now,
         "exp": expires_at,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=JWT_ALGORITHM), expires_at
+
+
+def find_service(token: str) -> str | None:
+    """Nazwa usługi (Grupy A, B, C) dla podanego tokenu usługi albo None.
+
+    Porównujemy ze wszystkimi tokenami stałoczasowo, żeby czas odpowiedzi
+    nie zdradzał, ile znaków tokenu jest poprawnych.
+    """
+    found = None
+    for service_token, name in get_settings().service_token_map.items():
+        if secrets.compare_digest(token.encode(), service_token.encode()):
+            found = name
+    return found
 
 
 def decode_access_token(token: str) -> dict[str, Any] | None:

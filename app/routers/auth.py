@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.deps import CurrentUser, DbSession, get_token_payload
 from app.errors import ApiError
 from app.models import RevokedToken, User
-from app.schemas import AuthOut, LoginIn, RegisterIn, UserMeOut, UserOut
+from app.schemas import AuthOut, ChangePasswordIn, LoginIn, RegisterIn, UserMeOut, UserOut
 from app.security import create_access_token, hash_password, verify_password
 
 router = APIRouter(tags=["Konta"])
@@ -17,7 +17,7 @@ EMAIL_TAKEN = ApiError(409, "Konto z tym e-mailem już istnieje.", "EMAIL_TAKEN"
 
 
 def _auth_response(user: User) -> AuthOut:
-    token, _ = create_access_token(user.id)
+    token, _ = create_access_token(user.id, user.token_version)
     return AuthOut(token=token, user=UserOut.model_validate(user))
 
 
@@ -59,6 +59,22 @@ def logout(
     db.add(RevokedToken(jti=payload["jti"], expires_at=datetime.fromtimestamp(payload["exp"], UTC)))
     db.commit()
     return Response(status_code=204)
+
+
+@router.post("/auth/change-password", response_model=UserMeOut)
+def change_password(data: ChangePasswordIn, db: DbSession, user: CurrentUser):
+    """Zmienia hasło zalogowanego użytkownika, także wymuszoną zmianę po resecie przez admina.
+
+    Bieżąca sesja pozostaje aktywna. Zwraca profil z mustChangePassword: false.
+    """
+    if not verify_password(user.password_hash, data.current_password):
+        raise ApiError(422, "Obecne hasło jest nieprawidłowe.", "INVALID_PASSWORD")
+    if data.new_password == data.current_password:
+        raise ApiError(422, "Nowe hasło musi się różnić od obecnego.", "SAME_PASSWORD")
+    user.password_hash = hash_password(data.new_password)
+    user.must_change_password = False
+    db.commit()
+    return user
 
 
 @router.get("/users/me", response_model=UserMeOut)

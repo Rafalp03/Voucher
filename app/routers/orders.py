@@ -1,20 +1,18 @@
-import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.codes import new_voucher_code, random_string
+from app.config import get_settings
 from app.deps import CurrentUser, DbSession, OptionalUser
 from app.errors import ApiError
-from app.models import Order, OrderItem
+from app.models import Order, OrderItem, VoucherCode
 from app.routers.cart import find_tier
 from app.schemas import OrderIn, OrderOut
 
 router = APIRouter(prefix="/orders", tags=["Zamówienia"])
-
-# Bez znaków łatwych do pomylenia (0/O, 1/I)
-_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 def _new_order_id(db: Session) -> str:
@@ -23,7 +21,7 @@ def _new_order_id(db: Session) -> str:
     Numer jest też "kluczem" gościa do podglądu zamówienia, więc musi być nie do zgadnięcia.
     """
     while True:
-        order_id = "VS-" + "".join(secrets.choice(_ID_ALPHABET) for _ in range(10))
+        order_id = "VS-" + random_string(10)
         if db.get(Order, order_id) is None:
             return order_id
 
@@ -32,8 +30,11 @@ def _new_order_id(db: Session) -> str:
 def create_order(data: OrderIn, db: DbSession, user: OptionalUser):
     """Składa zamówienie. Ceny i suma liczone są na serwerze na podstawie katalogu.
 
-    Płatność jest symulowana, więc zamówienie od razu ma status "paid".
+    Płatność jest symulowana, więc zamówienie od razu ma status "paid", a każda kupiona
+    sztuka dostaje aktywny kod vouchera.
     """
+    now = datetime.now(UTC)
+    expires_at = now + timedelta(days=get_settings().voucher_validity_days)
     order = Order(
         id=_new_order_id(db),
         user_id=user.id if user else None,
@@ -43,7 +44,7 @@ def create_order(data: OrderIn, db: DbSession, user: OptionalUser):
         status="paid",
         total=0,
         # Czas z aplikacji, a nie now() z bazy: now() to czas początku transakcji
-        created_at=datetime.now(UTC),
+        created_at=now,
     )
     for item in data.items:
         tier = find_tier(db, item.voucher_id, item.value)
@@ -53,6 +54,15 @@ def create_order(data: OrderIn, db: DbSession, user: OptionalUser):
                 voucher_name=tier.voucher.name,
                 unit_value=tier.value,
                 qty=item.qty,
+                codes=[
+                    VoucherCode(
+                        code=new_voucher_code(),
+                        status="active",
+                        expires_at=expires_at,
+                        created_at=now,
+                    )
+                    for _ in range(item.qty)
+                ],
             )
         )
     order.total = sum(i.unit_value * i.qty for i in order.items)

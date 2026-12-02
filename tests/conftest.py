@@ -6,6 +6,9 @@ TEST_DB = os.environ.get("TEST_POSTGRES_DB", "voucher_test")
 os.environ["POSTGRES_DB"] = TEST_DB
 # Klucz JWT tylko dla testów (CI nie ma pliku .env)
 os.environ.setdefault("JWT_SECRET", "klucz-testowy-tylko-do-pytest-0123456789")
+# Token usługi tylko dla testów endpointów wewnętrznych (tests/helpers.py: SERVICE_HEADERS).
+# Nadpisany wprost, żeby SERVICE_TOKENS z .env w kontenerze nie zmieniał wyników testów.
+os.environ["SERVICE_TOKENS"] = "grupa-test:token-uslugi-testowej-0123456789abcdef"
 
 from collections.abc import Iterator  # noqa: E402
 

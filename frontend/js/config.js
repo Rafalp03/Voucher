@@ -47,4 +47,37 @@ export const STORAGE_KEYS = Object.freeze({
   SESSION: 'voucherSession',
   TOKEN: 'voucherToken',
   GUEST_ORDERS: 'voucherGuestOrders',
+  ORDERS: 'voucherOrders', // globalna lista zamówień wszystkich użytkowników (widok admina)
+  SEED: 'voucherSeedV1', // znacznik: dane demonstracyjne zostały już dodane
+});
+
+/**
+ * Okres ważności vouchera od daty zakupu (w miesiącach).
+ * @type {number}
+ */
+export const VOUCHER_VALIDITY_MONTHS = 12;
+
+/**
+ * Statusy zamówienia i ich polskie etykiety (wspólne dla panelu admina i konta).
+ * Wartości odpowiadają kolumnie orders.status w docs/schema.sql.
+ * @type {Readonly<Record<string,string>>}
+ */
+export const ORDER_STATUSES = Object.freeze({
+  pending: 'Oczekujące',
+  paid: 'Opłacone',
+  completed: 'Zrealizowane',
+  cancelled: 'Anulowane',
+  refunded: 'Zwrócone',
+});
+
+/**
+ * Statusy pojedynczego kodu vouchera (wynik weryfikacji).
+ * @type {Readonly<Record<string,string>>}
+ */
+export const CODE_STATUSES = Object.freeze({
+  created: 'Nieopłacony',
+  active: 'Ważny',
+  used: 'Wykorzystany',
+  expired: 'Wygasł',
+  cancelled: 'Unieważniony',
 });

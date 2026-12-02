@@ -12,6 +12,10 @@ CREATE TABLE users (
     name          VARCHAR(100) NOT NULL,
     email         VARCHAR(255) NOT NULL UNIQUE,           -- zapisywany małymi literami
     password_hash VARCHAR(255) NOT NULL,
+    role          VARCHAR(20)  NOT NULL DEFAULT 'customer' -- 'admin': panel administratora
+                  CHECK (role IN ('customer','admin')),
+    must_change_password BOOLEAN NOT NULL DEFAULT FALSE,  -- po resecie hasła przez admina
+    token_version INTEGER      NOT NULL DEFAULT 0,        -- +1 przy resecie: unieważnia tokeny
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
@@ -64,9 +68,10 @@ CREATE TABLE orders (
     email          VARCHAR(255)  NOT NULL,
     payment_method VARCHAR(10)   NOT NULL CHECK (payment_method IN ('card','blik')),
     status         VARCHAR(20)   NOT NULL DEFAULT 'pending'
-                   CHECK (status IN ('pending','paid','cancelled','refunded')),
+                   CHECK (status IN ('pending','paid','completed','cancelled','refunded')),
     total          NUMERIC(10,2) NOT NULL CHECK (total >= 0),
-    created_at     TIMESTAMPTZ   NOT NULL DEFAULT now()
+    created_at     TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    updated_at     TIMESTAMPTZ                            -- ostatnia zmiana statusu
 );
 
 -- Pozycje zamówienia. Nazwa i cena są kopiowane w chwili zakupu,
@@ -80,12 +85,42 @@ CREATE TABLE order_items (
     qty          INTEGER       NOT NULL CHECK (qty BETWEEN 1 AND 20)
 );
 
+-- Kody voucherów: jeden unikalny kod na każdą kupioną sztukę (pozycja z qty=3 ma 3 kody).
+-- Partnerzy (Grupy A, B, C) weryfikują i realizują kody przez /api/v1/internal/vouchers.
+-- Statusy 'created' (zamówienie nieopłacone), 'expired' (po expires_at) i 'cancelled' dla
+-- anulowanego/zwróconego zamówienia nie są zapisywane: API wylicza je przy odczycie.
+CREATE TABLE voucher_codes (
+    id            SERIAL      PRIMARY KEY,
+    code          VARCHAR(14) NOT NULL UNIQUE,            -- np. 'K7QM-2XPA-9HTD' (losowy)
+    order_item_id INTEGER     NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
+    status        VARCHAR(20) NOT NULL DEFAULT 'active'
+                  CHECK (status IN ('active','used','cancelled')),
+    expires_at    TIMESTAMPTZ NOT NULL,                   -- domyślnie 365 dni od zamówienia
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    used_at       TIMESTAMPTZ,                            -- kiedy wykorzystany
+    used_by       VARCHAR(255),                           -- 'grupa-a' (SERVICE_TOKENS) lub 'admin:<e-mail>'
+    CHECK ((status = 'used') = (used_at IS NOT NULL AND used_by IS NOT NULL))
+);
+
+-- Dziennik działań administratorów: reset hasła, status zamówienia, realizacja kodu, oferta.
+CREATE TABLE admin_audit_log (
+    id          SERIAL       PRIMARY KEY,
+    admin_id    INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    action      VARCHAR(40)  NOT NULL,                    -- np. 'password_reset', 'order_status'
+    target_type VARCHAR(20)  NOT NULL,                    -- 'user', 'order', 'voucher_code', 'voucher'
+    target_id   VARCHAR(255) NOT NULL,
+    details     JSONB,                                    -- np. {"from":"paid","to":"cancelled"}; nigdy hasło
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
 -- Indeksy pod najczęstsze zapytania.
 CREATE INDEX ix_vouchers_category          ON vouchers(category);
 CREATE INDEX ix_revoked_tokens_expires_at  ON revoked_tokens(expires_at);
 CREATE INDEX ix_cart_items_cart_id         ON cart_items(cart_id);
 CREATE INDEX ix_orders_user_id_created_at  ON orders(user_id, created_at);
 CREATE INDEX ix_order_items_order_id       ON order_items(order_id);
+CREATE INDEX ix_voucher_codes_order_item_id ON voucher_codes(order_item_id);
+CREATE INDEX ix_admin_audit_log_created_at ON admin_audit_log(created_at);
 
 -- Dane startowe: migracja backendu wstawia cały katalog z frontend/js/mock/data.js
 -- (8 voucherów, 21 progów cenowych). Przykład dla jednego vouchera:

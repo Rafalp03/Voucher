@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import engine, get_db
 from app.errors import register_error_handlers
-from app.routers import auth, cart, orders, vouchers
+from app.routers import admin, auth, cart, internal, orders, voucher_codes, vouchers
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -30,15 +30,15 @@ app = FastAPI(title="Voucher API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Cart-Id"],
 )
 
 register_error_handlers(app)
 
-# Endpointy sklepu, zgodnie z docs/API.md w repozytorium frontendu
+# Endpointy sklepu, administratora i wewnętrzne dla innych grup, zgodnie z docs/API.md
 api_v1 = APIRouter(prefix="/api/v1")
-for module in (vouchers, auth, cart, orders):
+for module in (vouchers, auth, cart, orders, voucher_codes, admin, internal):
     api_v1.include_router(module.router)
 app.include_router(api_v1)
 
